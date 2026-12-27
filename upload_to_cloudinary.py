@@ -203,7 +203,7 @@ def process_one_file(fname, dry_run, ws, header_index, source_id_to_row):
     local_path = os.path.join(UPLOAD_DIR, fname)
     try:
         result = cloudinary.uploader.upload(
-            local_path, public_id=public_id, overwrite=True, resource_type="image"
+            local_path, public_id=public_id, overwrite=True, invalidate=True, resource_type="image"
         )
         uploaded_public_id = result["public_id"]
     except Exception as e:
