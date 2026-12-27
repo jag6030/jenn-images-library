@@ -217,12 +217,21 @@
         background-repeat: no-repeat;
       }
 
+      /* Dark fade behind the text. Height follows the text block and
+         strength comes from the "Fade behind text" control (set in JS), so
+         the preview and the exported JPG always match. */
+      .text-fade {
+        position: absolute;
+        left: 0;
+        right: 0;
+        pointer-events: none;
+      }
       .overlay-text {
         position: absolute;
         color: #ffffff;
         text-shadow:
-          0 1px 4px rgba(0, 0, 0, 0.55),
-          0 0 18px rgba(0, 0, 0, 0.35);
+          0 1px 3px rgba(0, 0, 0, 0.75),
+          0 0 10px rgba(0, 0, 0, 0.5);
         line-height: 1;
       }
       .overlay-text[contenteditable="true"] {
@@ -321,6 +330,17 @@
           step="1"
         />
       </div>
+      <div class="ctrl">
+        <label for="ctrl-fade">Fade behind text (0-100)</label>
+        <input
+          type="number"
+          id="ctrl-fade"
+          value="70"
+          min="0"
+          max="100"
+          step="5"
+        />
+      </div>
     </div>
 
     <div id="hint">
@@ -363,6 +383,7 @@
         headlineSize: 64,
         headlineWeight: 500,
         subtextSize: 40,
+        fade: 70, // 0 = no fade, 100 = solid black at the edge
       };
 
       const MAX_DISPLAY_WIDTH = 380; // on-screen cap; export always happens at true size
@@ -482,6 +503,53 @@
           subtextEl.style.fontSize =
             Math.round(effectiveSubtextSize * displayScale) + "px";
         }
+        applyFadeToCard(cardEl);
+      }
+
+      // One definition of the fade, used by both the preview and the export.
+      function fadeStops(strength) {
+        return [
+          [0, 1],
+          [0.35, 0.85],
+          [0.65, 0.5],
+          [0.85, 0.18],
+          [1, 0],
+        ].map(([at, k]) => [
+          at,
+          `rgba(0, 0, 0, ${(strength * k).toFixed(3)})`,
+        ]);
+      }
+
+      // Dark fade from the edge the text is anchored to. Sized from the text
+      // block itself, so longer text or bigger fonts get a taller fade.
+      function applyFadeToCard(cardEl) {
+        const fadeEl = cardEl.querySelector(".text-fade");
+        const textBlock = cardEl.querySelector(".overlay-text");
+        if (!fadeEl || !textBlock) return;
+        const hasText = Array.from(textBlock.children).some(
+          (el) =>
+            !el.classList.contains("hidden-line") && el.textContent.trim(),
+        );
+        const strength = Math.min(100, Math.max(0, style.fade)) / 100;
+        if (!hasText || strength === 0) {
+          fadeEl.style.display = "none";
+          return;
+        }
+        const isTop =
+          textBlock.classList.contains("pos-tl") ||
+          textBlock.classList.contains("pos-tr");
+        const height = Math.min(
+          cardEl.clientHeight,
+          Math.round(textBlock.offsetHeight * 1.35),
+        );
+        const stops = fadeStops(strength)
+          .map(([at, color]) => `${color} ${at * 100}%`)
+          .join(", ");
+        fadeEl.style.display = "block";
+        fadeEl.style.height = height + "px";
+        fadeEl.style.top = isTop ? "0" : "auto";
+        fadeEl.style.bottom = isTop ? "auto" : "0";
+        fadeEl.style.backgroundImage = `linear-gradient(to ${isTop ? "bottom" : "top"}, ${stops})`;
       }
 
       function applyStyleToAllCards() {
@@ -534,11 +602,16 @@
         card.className = "card";
         card.dataset.sizeCode = sizeCode;
         card.dataset.captureScale = captureScale;
+        card.dataset.imgUrl = imgUrl;
         card.dataset.realW = spec.w;
         card.dataset.realH = spec.h;
         card.style.width = displayW + "px";
         card.style.height = displayH + "px";
         card.style.backgroundImage = `url("${imgUrl}")`;
+
+        const fadeEl = document.createElement("div");
+        fadeEl.className = "text-fade";
+        card.appendChild(fadeEl);
 
         const textBlock = document.createElement("div");
         textBlock.className = `overlay-text pos-${position}`;
@@ -583,6 +656,8 @@
         });
 
         applyStyleToCard(card);
+        // Re-fit the fade when text is edited, hidden, or first laid out.
+        new ResizeObserver(() => applyFadeToCard(card)).observe(textBlock);
         return wrap;
       }
 
@@ -709,12 +784,75 @@
           applyStyleToAllCards();
         });
 
+      document.getElementById("ctrl-fade").addEventListener("input", (e) => {
+        style.fade = parseFloat(e.target.value) || 0;
+        applyStyleToAllCards();
+      });
+
       // ============================================================
       // EXPORT — one PNG per card, at true resolution, zipped together.
       // Filenames: {SourceImageID}-{sizeCode}.jpg — e.g. si0004-l1200x900.jpg
       // so the matching script can split on the last hyphen-group to get
       // the size code and match it to the right "<size> Overlay URL" column.
       // ============================================================
+      function loadImage(url) {
+        return new Promise((resolve, reject) => {
+          const img = new Image();
+          img.crossOrigin = "anonymous";
+          img.onload = () => resolve(img);
+          img.onerror = () => reject(new Error("photo did not load"));
+          img.src = url;
+        });
+      }
+
+      // Draws the photo and fade straight onto a full-size canvas, and uses
+      // html2canvas only for the text. (html2canvas renders CSS background
+      // photos at on-screen size and enlarges them, which made exports blurry.)
+      async function renderCardFullSize(cardEl, captureScale) {
+        const w = parseInt(cardEl.dataset.realW, 10);
+        const h = parseInt(cardEl.dataset.realH, 10);
+        const out = document.createElement("canvas");
+        out.width = w;
+        out.height = h;
+        const ctx = out.getContext("2d");
+        ctx.imageSmoothingQuality = "high";
+
+        const img = await loadImage(cardEl.dataset.imgUrl);
+        const cover = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+        const iw = img.naturalWidth * cover;
+        const ih = img.naturalHeight * cover;
+        ctx.drawImage(img, (w - iw) / 2, (h - ih) / 2, iw, ih);
+
+        const fadeEl = cardEl.querySelector(".text-fade");
+        if (fadeEl && fadeEl.style.display !== "none") {
+          const fadeH = fadeEl.offsetHeight * captureScale;
+          const isTop = fadeEl.style.top !== "auto";
+          const edge = isTop ? 0 : h;
+          const inner = isTop ? fadeH : h - fadeH;
+          const grad = ctx.createLinearGradient(0, edge, 0, inner);
+          const strength = Math.min(100, Math.max(0, style.fade)) / 100;
+          fadeStops(strength).forEach(([at, c]) => grad.addColorStop(at, c));
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, isTop ? 0 : h - fadeH, w, fadeH);
+        }
+
+        const textCanvas = await html2canvas(cardEl, {
+          scale: captureScale,
+          useCORS: true,
+          backgroundColor: null,
+          scrollX: 0,
+          scrollY: 0,
+          onclone: (doc, clone) => {
+            clone.style.backgroundImage = "none";
+            clone.style.boxShadow = "none";
+            const f = clone.querySelector(".text-fade");
+            if (f) f.style.display = "none";
+          },
+        });
+        ctx.drawImage(textCanvas, 0, 0, w, h);
+        return out;
+      }
+
       exportBtn.addEventListener("click", async () => {
         exportBtn.disabled = true;
         const zip = new JSZip();
@@ -728,40 +866,17 @@
           statusEl.textContent = `Rendering ${sizeCode} (${i + 1} of ${cardEls.length})...`;
 
           const captureScale = parseFloat(cardEl.dataset.captureScale);
-          const originalShadow = cardEl.style.boxShadow;
-          cardEl.style.boxShadow = "none";
-
-          const canvas = await html2canvas(cardEl, {
-            scale: captureScale,
-            useCORS: true,
-            backgroundColor: null,
-            scrollX: 0,
-            scrollY: 0,
-          });
-          cardEl.style.boxShadow = originalShadow;
-
-          // Same trim-and-rescale fix as the carousel template — discards
-          // the outer few px where html2canvas edge artifacts show up, then
-          // stretches back to full size.
-          const inset = 3;
-          const trimmed = document.createElement("canvas");
-          trimmed.width = canvas.width;
-          trimmed.height = canvas.height;
-          const tctx = trimmed.getContext("2d");
-          tctx.drawImage(
-            canvas,
-            inset,
-            inset,
-            canvas.width - inset * 2,
-            canvas.height - inset * 2,
-            0,
-            0,
-            canvas.width,
-            canvas.height,
-          );
+          let finished;
+          try {
+            finished = await renderCardFullSize(cardEl, captureScale);
+          } catch (err) {
+            statusEl.textContent = `Couldn't export ${sizeCode}: ${err.message}. Nothing was downloaded.`;
+            exportBtn.disabled = false;
+            return;
+          }
 
           const blob = await new Promise((resolve) =>
-            trimmed.toBlob(resolve, "image/jpeg", 0.92),
+            finished.toBlob(resolve, "image/jpeg", 0.92),
           );
           zip.file(`${sourceId}-${sizeCode}.jpg`, blob);
         }
