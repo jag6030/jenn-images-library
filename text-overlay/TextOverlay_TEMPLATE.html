@@ -203,6 +203,26 @@
         background: #eaf2ff;
       }
 
+      .download-one {
+        font-family: "Inter", sans-serif;
+        font-size: 11px;
+        font-weight: 500;
+        padding: 6px 14px;
+        margin-top: 6px;
+        border: 1px solid #1f75ff;
+        border-radius: 5px;
+        background: #fff;
+        color: #1f75ff;
+        cursor: pointer;
+      }
+      .download-one:hover {
+        background: #eaf2ff;
+      }
+      .download-one:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+
       /* .card is sized in JS per-image (display px), captured at a scale
          factor that restores the real target resolution on export — same
          technique the carousel template uses (360x480 on screen -> 1080x1440
@@ -567,6 +587,18 @@
         deck.querySelectorAll(".card").forEach(applyStyleToCard);
       }
 
+      // Photos keep the same link when they are replaced in Cloudinary, so the
+      // browser can show an old saved copy. Adding a new version number makes
+      // every page load fetch the current photo. Links that already carry a
+      // version (v123...) are left alone.
+      const LOAD_VERSION = Math.floor(Date.now() / 1000);
+      function freshUrl(url) {
+        return String(url).replace(
+          /(\/image\/upload\/(?:t_[^/]+\/)+)(?!v\d+\/)/,
+          `$1v${LOAD_VERSION}/`,
+        );
+      }
+
       function buildCard(sizeCode, imgUrl, headline, subtext, position) {
         const spec = SIZE_MAP[sizeCode];
         if (!spec) return null;
@@ -629,6 +661,13 @@
         `;
         card.appendChild(textBlock);
         wrap.appendChild(card);
+
+        const oneBtn = document.createElement("button");
+        oneBtn.type = "button";
+        oneBtn.className = "download-one";
+        oneBtn.textContent = "Download this one";
+        oneBtn.addEventListener("click", () => downloadOne(card));
+        wrap.appendChild(oneBtn);
 
         const headlineEl = textBlock.querySelector(".headline-text");
         const subtextEl = textBlock.querySelector(".subtext-text");
@@ -775,7 +814,7 @@
         }
 
         Object.entries(sizesToRender).forEach(([code, url]) => {
-          const el = buildCard(code, url, headline, subtext, position);
+          const el = buildCard(code, freshUrl(url), headline, subtext, position);
           if (el) deck.appendChild(el);
         });
       }
@@ -889,8 +928,50 @@
         return out;
       }
 
+      // Only one export runs at a time, single or ZIP.
+      function setBusy(busy) {
+        exportBtn.disabled = busy;
+        deck
+          .querySelectorAll(".download-one")
+          .forEach((b) => (b.disabled = busy));
+      }
+
+      function saveBlob(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+      }
+
+      // Same picture and file name as in the ZIP, just one size.
+      async function downloadOne(cardEl) {
+        const sizeCode = cardEl.dataset.sizeCode;
+        const sourceId =
+          document.getElementById("header-id").textContent || "image";
+        setBusy(true);
+        statusEl.textContent = `Rendering ${sizeCode}...`;
+        try {
+          const canvas = await renderCardFullSize(
+            cardEl,
+            parseFloat(cardEl.dataset.captureScale),
+          );
+          const blob = await new Promise((resolve) =>
+            canvas.toBlob(resolve, "image/jpeg", 0.92),
+          );
+          saveBlob(blob, `${sourceId}-${sizeCode}.jpg`);
+          statusEl.textContent = `Done — ${sizeCode} downloaded.`;
+        } catch (err) {
+          statusEl.textContent = `Couldn't export ${sizeCode}: ${err.message}.`;
+        }
+        setBusy(false);
+      }
+
       exportBtn.addEventListener("click", async () => {
-        exportBtn.disabled = true;
+        setBusy(true);
         const zip = new JSZip();
         const cardEls = Array.from(deck.querySelectorAll(".card"));
         const sourceId =
@@ -907,7 +988,7 @@
             finished = await renderCardFullSize(cardEl, captureScale);
           } catch (err) {
             statusEl.textContent = `Couldn't export ${sizeCode}: ${err.message}. Nothing was downloaded.`;
-            exportBtn.disabled = false;
+            setBusy(false);
             return;
           }
 
@@ -919,17 +1000,10 @@
 
         statusEl.textContent = "Zipping files...";
         const zipBlob = await zip.generateAsync({ type: "blob" });
-        const url = URL.createObjectURL(zipBlob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `${sourceId}-text-overlay-cards.zip`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
+        saveBlob(zipBlob, `${sourceId}-text-overlay-cards.zip`);
 
         statusEl.textContent = `Done — ${cardEls.length} JPGs downloaded.`;
-        exportBtn.disabled = false;
+        setBusy(false);
       });
     </script>
   </body>
