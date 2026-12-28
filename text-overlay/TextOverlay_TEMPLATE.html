@@ -306,6 +306,7 @@
         <select id="ctrl-headline-weight">
           <option value="400">400</option>
           <option value="500">500</option>
+          <option value="600">600</option>
           <option value="700" selected>700</option>
         </select>
       </div>
@@ -318,6 +319,15 @@
           min="8"
           step="1"
         />
+      </div>
+      <div class="ctrl">
+        <label for="ctrl-subtext-weight">Location weight</label>
+        <select id="ctrl-subtext-weight">
+          <option value="400">400</option>
+          <option value="500">500</option>
+          <option value="600" selected>600</option>
+          <option value="700">700</option>
+        </select>
       </div>
       <div class="ctrl">
         <label for="ctrl-shadow">Shadow on text (0-100)</label>
@@ -372,10 +382,11 @@
         headlineSize: 56,
         headlineWeight: 700,
         subtextSize: 34,
+        subtextWeight: 600,
         shadow: 70, // 0 = none, 100 = strongest
       };
 
-      // Starting values for the landscape cards' own Font / Loc / Pad boxes.
+      // Starting values for these cards' own Font / Loc / Pad boxes.
       // Wide crops need bigger text, and less padding keeps the text low, on
       // the foreground rather than over the subject. Clear a box to go back
       // to the global value.
@@ -383,7 +394,12 @@
         l2160x1080: { font: 76, loc: 44, pad: 48 },
         l1920x1080: { font: 70, loc: 41, pad: 48 },
         l1440x1080: { font: 58, loc: 35, pad: 44 },
-        l1200x900: { font: 48, loc: 29, pad: 36 },
+        l1200x900: { font: 48, loc: 35, pad: 36 },
+        // lift keeps the text inside a square preview of the vertical post
+        v1080x1350: { font: 56, loc: 37, pad: 96, lift: 60 },
+        v1080x1440: { font: 56, loc: 37, pad: 96, lift: 100 },
+        // clear of the buttons and caption at the bottom of a reel or story
+        v1080x1920: { font: 60, loc: 39, pad: 96, lift: 260 },
       };
 
       const MAX_DISPLAY_WIDTH = 380; // on-screen cap; export always happens at true size
@@ -479,6 +495,10 @@
             : style.subtextSize;
 
         const padPx = Math.round(effectivePadding * displayScale);
+        // Card's own "Up" box: moves the whole text block up (+) or down (-).
+        const movePx = Math.round(
+          (parseFloat(cardEl.dataset.move) || 0) * displayScale,
+        );
         const nudgePx = Math.round(style.nudge * displayScale);
 
         // Base padding on all sides, then extra "lift" added only on the
@@ -491,8 +511,9 @@
         const isBottom =
           textBlock.classList.contains("pos-bl") ||
           textBlock.classList.contains("pos-br");
-        if (isTop) textBlock.style.paddingTop = padPx + nudgePx + "px";
-        if (isBottom) textBlock.style.paddingBottom = padPx + nudgePx + "px";
+        if (isTop) textBlock.style.paddingTop = Math.max(0, padPx + nudgePx - movePx) + "px";
+        if (isBottom) textBlock.style.paddingBottom =
+            Math.max(0, padPx + nudgePx + movePx) + "px";
 
         if (headlineEl) {
           headlineEl.style.fontSize =
@@ -502,6 +523,7 @@
         if (subtextEl) {
           subtextEl.style.fontSize =
             Math.round(effectiveSubtextSize * displayScale) + "px";
+          subtextEl.style.fontWeight = style.subtextWeight;
         }
         // Each line gets a shadow sized to its own text, so small lines
         // stay bright instead of carrying the headline's heavier shadow.
@@ -584,6 +606,7 @@
           <label>Font<br /><input type="number" class="override-font" placeholder="auto" min="8" step="1" /></label>
           <label>Loc<br /><input type="number" class="override-subtext" placeholder="auto" min="8" step="1" /></label>
           <label>Pad<br /><input type="number" class="override-pad" placeholder="auto" min="0" step="4" /></label>
+          <label title="Moves all the text up. Use a minus number to move it down.">Up / down<br /><input type="number" class="override-move" placeholder="0" step="10" /></label>
         `;
         wrap.appendChild(overrides);
 
@@ -640,12 +663,20 @@
           applyStyleToCard(card);
         });
 
+        const moveInput = overrides.querySelector(".override-move");
+        moveInput.addEventListener("input", (e) => {
+          card.dataset.move = e.target.value;
+          e.target.classList.toggle("is-overridden", e.target.value !== "");
+          applyStyleToCard(card);
+        });
+
         const preset = SIZE_DEFAULTS[sizeCode];
         if (preset) {
           [
             [fontOverrideInput, preset.font],
             [subtextOverrideInput, preset.loc],
             [padOverrideInput, preset.pad],
+            [moveInput, preset.lift || 0],
           ].forEach(([input, value]) => {
             input.value = value;
             input.dispatchEvent(new Event("input"));
@@ -776,6 +807,13 @@
         .getElementById("ctrl-subtext-size")
         .addEventListener("input", (e) => {
           style.subtextSize = parseFloat(e.target.value) || 0;
+          applyStyleToAllCards();
+        });
+
+      document
+        .getElementById("ctrl-subtext-weight")
+        .addEventListener("change", (e) => {
+          style.subtextWeight = e.target.value;
           applyStyleToAllCards();
         });
 
