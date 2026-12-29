@@ -180,6 +180,8 @@
       }
       .card-overrides {
         display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
         gap: 8px;
         font-size: 10px;
         color: #555;
@@ -189,6 +191,16 @@
         flex-direction: column;
         gap: 2px;
         align-items: center;
+      }
+      .card-overrides select {
+        font-size: 11px;
+        padding: 2px 3px;
+        border: 1px solid #b9c1cc;
+        border-radius: 4px;
+      }
+      .card-overrides select.is-overridden {
+        border-color: #1f75ff;
+        background: #eaf2ff;
       }
       .card-overrides input {
         width: 52px;
@@ -426,6 +438,17 @@
 
       // Remembers each photo's Up / down numbers in this browser, so
       // reloading the page doesn't lose them.
+      // Corner picked for one size of this photo (remembered like Up / down).
+      const cornerKey = (sizeCode) => `overlay-corner:${SOURCE_ID}:${sizeCode}`;
+      const readCorner = (sizeCode) => {
+        try { return localStorage.getItem(cornerKey(sizeCode)); } catch { return null; }
+      };
+      // The starting Up / down keeps text clear of the nearest edge, so it
+      // moves up from the bottom but down from the top.
+      const startMove = (sizeCode, corner) => {
+        const lift = SIZE_DEFAULTS[sizeCode]?.lift || 0;
+        return corner[0] === "t" ? -lift : lift;
+      };
       const moveKey = (sizeCode) => `overlay-move:${SOURCE_ID}:${sizeCode}`;
       function readMove(sizeCode) {
         try {
@@ -660,6 +683,7 @@
           <label>Font<br /><input type="number" class="override-font" placeholder="auto" min="8" step="1" /></label>
           <label>Loc<br /><input type="number" class="override-subtext" placeholder="auto" min="8" step="1" /></label>
           <label>Pad<br /><input type="number" class="override-pad" placeholder="auto" min="0" step="4" /></label>
+          <label title="Which corner the text sits in, for this picture only.">Corner<br /><select class="override-corner"><option value="tl">Top left</option><option value="tr">Top right</option><option value="bl">Bottom left</option><option value="br">Bottom right</option></select></label>
           <label title="Moves all the text up. Use a minus number to move it down.">Up / down<br /><input type="number" class="override-move" placeholder="0" step="10" /></label>
         `;
         wrap.appendChild(overrides);
@@ -675,8 +699,9 @@
         card.style.height = displayH + "px";
         card.style.backgroundImage = `url("${imgUrl}")`;
 
+        const corner = readCorner(sizeCode) || position;
         const textBlock = document.createElement("div");
-        textBlock.className = `overlay-text pos-${position}`;
+        textBlock.className = `overlay-text pos-${corner}`;
         textBlock.innerHTML = `
           <div class="headline-text" contenteditable="true">${nl2br(headline)}</div>
           <div class="subtext-text" contenteditable="true">${nl2br(subtext)}</div>
@@ -732,11 +757,26 @@
           applyStyleToCard(card);
         });
 
+        const cornerSelect = overrides.querySelector(".override-corner");
+        cornerSelect.value = corner;
+        cornerSelect.classList.toggle("is-overridden", corner !== position);
+        cornerSelect.addEventListener("change", (e) => {
+          const next = e.target.value;
+          textBlock.className = `overlay-text pos-${next}`;
+          e.target.classList.toggle("is-overridden", next !== position);
+          try {
+            localStorage.setItem(cornerKey(sizeCode), next);
+            localStorage.removeItem(moveKey(sizeCode));
+          } catch {}
+          moveInput.value = startMove(sizeCode, next);
+          moveInput.dispatchEvent(new Event("input"));
+        });
+
         const preset = SIZE_DEFAULTS[sizeCode];
         if (preset) {
           [
             [padOverrideInput, preset.pad],
-            [moveInput, readMove(sizeCode) ?? preset.lift],
+            [moveInput, readMove(sizeCode) ?? startMove(sizeCode, corner)],
           ].forEach(([input, value]) => {
             input.value = value;
             input.dispatchEvent(new Event("input"));
