@@ -118,16 +118,14 @@
         gap: 3px;
       }
       .ctrl label {
-        font-size: 10px;
+        font-size: 13px;
         font-weight: 700;
-        letter-spacing: 0.6px;
-        text-transform: uppercase;
-        color: #556;
+        color: #111;
       }
       .ctrl input,
       .ctrl select {
         font-family: "Inter", sans-serif;
-        font-size: 13px;
+        font-size: 15px;
         padding: 5px 8px;
         border: 1px solid #b9c1cc;
         border-radius: 5px;
@@ -156,18 +154,17 @@
         gap: 8px;
       }
       .card-label {
-        font-size: 10px;
+        font-size: 17px;
         font-weight: 700;
-        letter-spacing: 1.5px;
-        text-transform: uppercase;
-        color: #666;
+        letter-spacing: 0.3px;
+        color: #111;
       }
       .card-toggles {
         display: flex;
-        gap: 10px;
-        font-size: 10px;
-        color: #555;
-        font-weight: 500;
+        gap: 14px;
+        font-size: 13px;
+        color: #111;
+        font-weight: 700;
       }
       .card-toggles label {
         display: flex;
@@ -182,9 +179,10 @@
         display: flex;
         flex-wrap: wrap;
         justify-content: center;
-        gap: 8px;
-        font-size: 10px;
-        color: #555;
+        gap: 7px;
+        font-size: 13px;
+        font-weight: 700;
+        color: #111;
       }
       .card-overrides label {
         display: flex;
@@ -193,7 +191,8 @@
         align-items: center;
       }
       .card-overrides select {
-        font-size: 11px;
+        font-weight: 500;
+        font-size: 13px;
         padding: 2px 3px;
         border: 1px solid #b9c1cc;
         border-radius: 4px;
@@ -203,8 +202,9 @@
         background: #eaf2ff;
       }
       .card-overrides input {
-        width: 52px;
-        font-size: 11px;
+        width: 56px;
+        font-weight: 500;
+        font-size: 13px;
         padding: 3px 5px;
         border: 1px solid #b9c1cc;
         border-radius: 4px;
@@ -217,8 +217,8 @@
 
       .download-one {
         font-family: "Inter", sans-serif;
-        font-size: 11px;
-        font-weight: 500;
+        font-size: 14px;
+        font-weight: 700;
         padding: 6px 14px;
         margin-top: 6px;
         border: 1px solid #1f75ff;
@@ -658,7 +658,7 @@
 
         const label = document.createElement("div");
         label.className = "card-label";
-        label.textContent = `${sizeCode} (${spec.w}x${spec.h})`;
+        label.textContent = `${sizeCode[0] === "v" ? "Vertical" : "Landscape"} ${spec.w} x ${spec.h}`;
         wrap.appendChild(label);
 
         // Per-card show/hide for headline ("Title") and subtext ("Location") —
